@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team 01 — SwiGLU MLP Inference on Miyabi-G (Interactive Demo)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">TEAM-01</span>
+        <span data-i18n="brandTitle">SwiGLU MLP Inference · Miyabi-G</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#live-lab" data-i18n="navLab">1. Live SwiGLU</a>
+        <a href="#roofline" data-i18n="navRoof">2. Decode vs Prefill</a>
+        <a href="#measured" data-i18n="navMeas">3. Miyabi-G Data</a>
+        <a href="#pipeline" data-i18n="navPipe">4. SIMD &amp; ILP</a>
+        <a href="#roadmap" data-i18n="navRoad">5. Roadmap</a>
+      </nav>
+      <div class="topbar-actions">
+        <button id="langToggle" class="btn-lang" type="button">中文 / EN</button>
+        <a class="btn-gh" href="https://github.com/Elevenvenven/swiglu-mlp-parallel" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-kicker" data-i18n="heroKicker">UTokyo Parallel &amp; Distributed Programming 2026 · Team 01 (Yi Shi, Reo Itoh)</div>
+      <h1 data-i18n="heroTitle">Parallel SwiGLU MLP Inference on Miyabi-G (Arm Grace)</h1>
+      <p class="hero-sub" data-i18n="heroSub">
+        An interactive explorer for our TinyLlama-1.1B SwiGLU feed-forward layer project: inspect live SiLU gate activations,
+        drag batch size T across the Decode (memory-bound) → Prefill (compute-bound) Roofline transition, compare real Miyabi-G
+        compute-node baselines, and visualize Arm Neoverse V2 SIMD + ILP execution ports.
+      </p>
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpi1Label">Target Layer (TinyLlama-1.1B)</div>
+          <div class="kpi-val">2048 → 5632 → 2048</div>
+          <div class="kpi-note">34.6M FP32 weights · 138.4 MB</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpi2Label">Measured 1-Core (nvc++ 25.9)</div>
+          <div class="kpi-val">17.90 GFLOP/s</div>
+          <div class="kpi-note">61.85 ms @ T=16 (mg0030, &lt;1% 3-node spread)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpi3Label">Compiler Gap (g++ 11.4.1)</div>
+          <div class="kpi-val">3.91 GFLOP/s (4.5× slower)</div>
+          <div class="kpi-note">283.32 ms @ T=16 (mg0028, scalar reduction)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpi4Label">Grace 72-Core Ceiling</div>
+          <div class="kpi-val">512 GB/s · 7.14 TFLOPS</div>
+          <div class="kpi-note">Ridge ≈ 14.0 FLOP/B (reached at T ≈ 29)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: LIVE SWIGLU VISUALIZER + MEMORY BUS -->
+    <section id="live-lab" class="section">
+      <div class="section-head">
+        <div>
+          <span class="section-tag">INTERACTIVE DEMO 01</span>
+          <h2 data-i18n="sec1Title">Live SwiGLU Forward Pass, SiLU Sparsity &amp; Weight-Reuse Simulator</h2>
+          <p class="section-desc" data-i18n="sec1Desc">
+            Instead of opaque numbers, see what a SwiGLU layer actually computes on tokens — how SiLU(gate) suppresses negative channels,
+            why our fused baseline avoids huge intermediate arrays, and why moving the token loop inside unlocks 16× weight reuse.
+          </p>
+        </div>
+        <div class="badge-row">
+          <span class="pill pill-good">LIVE IN-BROWSER MATH</span>
+          <span class="pill pill-model">EXACT XORSHIFT32 PORT</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="canvas-box">
+            <canvas id="heatmapCanvas" width="700" height="310"></canvas>
+          </div>
+          <div class="bus-sim">
+            <div class="bus-header">
+              <div class="bus-title" data-i18n="busTitle">DRAM → Cache → 72-Core Traffic Animation (T = 16 tokens)</div>
+              <div class="seg-btns">
+                <button class="seg-btn active-red" id="busModeNaive" type="button">Naive Token-Outer (2.21 GB)</button>
+                <button class="seg-btn" id="busModeReuse" type="button">Weight-Reused GEMM (138.4 MB)</button>
+              </div>
+            </div>
+            <canvas id="busCanvas" width="700" height="158"></canvas>
+          </div>
+        </div>
+
+        <div class="controls-panel">
+          <div class="control-group">
+            <div class="control-label">
+              <span data-i18n="promptLabel">Input Tokens (space-separated, up to 8)</span>
+            </div>
+            <input id="tokenInput" type="text" value="The Grace CPU accelerates SwiGLU MLP layers" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span data-i18n="stageLabel">Inspect Activation Tensor</span>
+            </div>
+            <div class="seg-btns" id="stageBtns">
+              <button class="seg-btn" data-stage="gate" type="button">gate = W_g·x</button>
+              <button class="seg-btn" data-stage="silu" type="button">SiLU(gate)</button>
+              <button class="seg-btn active" data-stage="h" type="button">h = SiLU(g)⊙up</button>
+              <button class="seg-btn" data-stage="out" type="button">out = W_d·h</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span data-i18n="threshLabel">Near-Zero Sparsity Threshold |h| &lt; τ</span>
+              <span class="control-val" id="threshVal">0.050</span>
+            </div>
+            <input id="threshSlider" type="range" min="0" max="0.25" step="0.005" value="0.05" />
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="s-label" data-i18n="sparsityLabel">Suppressed Channels</div>
+              <div class="s-val" id="sparsityPct">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label" data-i18n="negGateLabel">Negative Gate Fraction</div>
+              <div class="s-val" id="negGatePct">—</div>
+            </div>
+          </div>
+
+          <div class="callout amber" style="margin-top: 0.9rem;">
+            <strong data-i18n="xcheckHead">Exact C++ / Python Cross-Check (in Browser):</strong>
+            <div style="margin-top: 0.35rem; font-size: 0.82rem;" data-i18n="xcheckDesc">
+              Runs the exact <code>xorshift32</code> FP32 fused baseline vs. FP64 unfused reference from <code>code/swiglu_ref.cpp</code> on <code>T=4, H=8, I=8</code>.
+            </div>
+            <button id="runXcheckBtn" class="btn-primary" type="button" style="margin-top: 0.55rem;" data-i18n="xcheckBtn">Run Live FP32 vs FP64 Self-Check</button>
+            <div id="xcheckOutput" class="xcheck-out" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: INTERACTIVE ROOFLINE (DECODE vs PREFILL) -->
+    <section id="roofline" class="section">
+      <div class="section-head">
+        <div>
+          <span class="section-tag">INTERACTIVE DEMO 02</span>
+          <h2 data-i18n="sec2Title">Decode (T = 1) vs. Prefill (T = 64) — Interactive Roofline Explorer</h2>
+          <p class="section-desc" data-i18n="sec2Desc">
+            The same SwiGLU layer plays two completely different hardware roles during LLM inference: token-by-token Decode is pinned
+            to the memory wall (512 GB/s), whereas batched Prefill climbs past the ridge point (T ≈ 29) into the 7.14 TFLOPS compute roof.
+          </p>
+        </div>
+        <div class="badge-row">
+          <span class="pill pill-measured">MEASURED 1-CORE PINNED</span>
+          <span class="pill pill-model">ANALYTICAL ROOFLINE MODEL</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="canvas-box">
+          <canvas id="rooflineCanvas" width="760" height="450"></canvas>
+        </div>
+
+        <div class="controls-panel">
+          <div class="control-group">
+            <div class="control-label">
+              <span data-i18n="tokensLabel">Batch Size (Tokens T)</span>
+              <span class="control-val" id="roofTokensVal">16 tokens</span>
+            </div>
+            <input id="roofTokensSlider" type="range" min="0" max="9" step="1" value="4" />
+            <div class="seg-btns" style="margin-top: 0.45rem;" id="tokenPresets">
+              <button class="seg-btn" data-tidx="0" type="button">Decode (T=1)</button>
+              <button class="seg-btn active" data-tidx="4" type="button">Default (T=16)</button>
+              <button class="seg-btn" data-tidx="6" type="button">Ridge (T=29)</button>
+              <button class="seg-btn" data-tidx="8" type="button">Prefill (T=64)</button>
+              <button class="seg-btn" data-tidx="9" type="button">T=128</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label"><span data-i18n="loopLabel">Loop Order / Weight Reuse</span></div>
+            <div class="seg-btns">
+              <button class="seg-btn" id="loopNaiveBtn" type="button">Naive Token-Outer (AI=0.5)</button>
+              <button class="seg-btn active-teal" id="loopReuseBtn" type="button">Channel-Outer Reuse (GEMM)</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label"><span data-i18n="precLabel">Weight Storage Precision (Bandwidth Relief for Decode)</span></div>
+            <div class="seg-btns" id="precBtns">
+              <button class="seg-btn active" data-bytes="4" type="button">FP32 (138.4 MB)</button>
+              <button class="seg-btn" data-bytes="2" type="button">FP16 (69.2 MB)</button>
+              <button class="seg-btn" data-bytes="1" type="button">INT8 (34.6 MB)</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label"><span data-i18n="hwLabel">Compare Hardware Ceilings</span></div>
+            <div class="check-row">
+              <label><input type="checkbox" id="chkGrace1" checked /> Grace 1-core (99.2 GF/s)</label>
+              <label><input type="checkbox" id="chkMiyabiC" /> Miyabi-C Xeon Max (3.2 TB/s)</label>
+              <label><input type="checkbox" id="chkH200" /> Miyabi-G H200 GPU (4.8 TB/s)</label>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-box" id="regimeCard">
+              <div class="s-label" data-i18n="regimeLabel">72-Core Regime</div>
+              <div class="s-val" id="roofRegime">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label" data-i18n="aiLabel">Arithmetic Intensity</div>
+              <div class="s-val" id="roofAI">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label" data-i18n="ceilLabel">Grace 72c Roof</div>
+              <div class="s-val" id="roofCeil">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label" data-i18n="minTimeLabel">Theoretical Floor</div>
+              <div class="s-val" id="roofTime">—</div>
+            </div>
+          </div>
+
+          <div class="callout" id="roofTakeaway" style="margin-top: 0.85rem;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: MEASURED MIYABI-G BASELINE DATA -->
+    <section id="measured" class="section">
+      <div class="section-head">
+        <div>
+          <span class="section-tag">REAL EXPERIMENTS · MIYABI-G</span>
+          <h2 data-i18n="sec3Title">Measured Single-Thread Baseline Results (4 Compute Nodes)</h2>
+          <p class="section-desc" data-i18n="sec3Desc">
+            Every number below is loaded directly from our verified Miyabi-G CSV runs (20 repeats, median wall-clock time,
+            TinyLlama-1.1B dimensions H=2048, I=5632). Hover over points for exact latency, GFLOP/s, and cross-node checksums.
+          </p>
+        </div>
+        <div class="badge-row">
+          <span class="pill pill-measured">100% REAL CSV DATA</span>
+          <span class="pill pill-good">&lt;1% 3-NODE SPREAD</span>
+        </div>
+      </div>
+
+      <div class="check-row" style="margin-bottom: 0.85rem;">
+        <label><input type="checkbox" class="series-chk" value="mg0030_nvc" checked /> <span style="color:#0f8a65;font-weight:700;">● mg0030 / nvc++ 25.9</span></label>
+        <label><input type="checkbox" class="series-chk" value="mg0039_nvc" checked /> <span style="color:#c0392b;font-weight:700;">● mg0039 / nvc++ 25.9</span></label>
+        <label><input type="checkbox" class="series-chk" value="mg0044_nvc" checked /> <span style="color:#7d3c98;font-weight:700;">● mg0044 / nvc++ 25.9</span></label>
+        <label><input type="checkbox" class="series-chk" value="mg0028_gpp" checked /> <span style="color:#d35400;font-weight:700;">● mg0028 / g++ 11.4.1</span></label>
+        <label><input type="checkbox" class="series-chk" value="mac_clang" checked /> <span style="color:#1d5fd1;font-weight:700;">● MacBookAir-2 / clang++ (sanity)</span></label>
+      </div>
+
+      <div class="grid-2-eq">
+        <div class="canvas-box">
+          <canvas id="latencyCanvas" width="560" height="330"></canvas>
+          <div id="latencyTip" class="tooltip"></div>
+        </div>
+        <div class="canvas-box">
+          <canvas id="gflopsCanvas" width="560" height="330"></canvas>
+          <div id="gflopsTip" class="tooltip"></div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="csvTable">
+          <thead>
+            <tr>
+              <th>Tokens</th>
+              <th class="num">mg0030 nvc++ (ms)</th>
+              <th class="num">mg0030 nvc++ (GF/s)</th>
+              <th class="num">mg0039 nvc++ (GF/s)</th>
+              <th class="num">mg0044 nvc++ (GF/s)</th>
+              <th class="num">mg0028 g++ (ms)</th>
+              <th class="num">mg0028 g++ (GF/s)</th>
+              <th class="num">Checksum (nvc++ / g++)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 4: SIMD & ILP PIPELINE SIMULATOR -->
+    <section id="pipeline" class="section">
+      <div class="section-head">
+        <div>
+          <span class="section-tag">INTERACTIVE DEMO 03 · ARM NEOVERSE V2</span>
+          <h2 data-i18n="sec4Title">Inside 1 Grace Core: Why nvc++ Beats g++ by 4.5× &amp; How ILP Unlocks Peak</h2>
+          <p class="section-desc" data-i18n="sec4Desc">
+            Arm Neoverse V2 has 4 FP/SIMD execution ports (V0–V3), 128-bit NEON/SVE vectors (4 floats), and a 4-cycle FMA latency
+            (peak = 32 FLOP/cycle/core). Click each mode to inspect port occupancy and why independent FMA chains are essential.
+          </p>
+        </div>
+        <div class="badge-row">
+          <span class="pill pill-model">4 PORTS × 4-CYCLE LATENCY = 16 CHAINS</span>
+        </div>
+      </div>
+
+      <div class="seg-btns" id="pipeModeBtns" style="margin-bottom: 1rem;">
+        <button class="seg-btn active-red" data-pmode="gcc" type="button">1. g++ -O3 (Measured: 3.91 GF/s · Scalar)</button>
+        <button class="seg-btn" data-pmode="nvc" type="button">2. nvc++ -O3 (Measured: 17.90 GF/s · 4-lane SIMD, low ILP)</button>
+        <button class="seg-btn" data-pmode="ilp" type="button">3. Planned Issue #7 (SIMD + B_t=4..8 Register Blocking)</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="controls-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <strong id="pipeTitle" style="color:var(--navy);font-size:0.95rem;"></strong>
+            <span id="pipeUtilPill" class="pill pill-warn"></span>
+          </div>
+          <div id="pipeGrid" class="pipe-grid"></div>
+          <div class="callout" id="pipeExplain" style="margin-top:0.9rem;"></div>
+        </div>
+
+        <div>
+          <pre id="pipeCode" class="code"></pre>
+          <div class="stat-grid" style="margin-top:0.8rem;">
+            <div class="stat-box">
+              <div class="s-label">SIMD Lanes / Op</div>
+              <div class="s-val" id="pipeLanes">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label">Independent FMA Chains</div>
+              <div class="s-val" id="pipeChains">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label">Effective FLOP / Cycle</div>
+              <div class="s-val" id="pipeFlopCyc">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="s-label">1-Core Peak Utilization</div>
+              <div class="s-val" id="pipePeakPct">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: ROADMAP & AI DISCLOSURE -->
+    <section id="roadmap" class="section">
+      <div class="section-head">
+        <div>
+          <span class="section-tag">PROJECT STATUS &amp; TRANSPARENCY</span>
+          <h2 data-i18n="sec5Title">Execution Roadmap &amp; Course AI Policy Disclosure</h2>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="controls-panel" style="background:var(--teal-soft);border-color:#9fdcc6;">
+          <strong style="color:var(--teal);">✓ Completed (#1–#4, #5G, #8)</strong>
+          <ul style="margin:0.55rem 0 0;padding-left:1.15rem;font-size:0.86rem;">
+            <li>Frozen TinyLlama-1.1B spec (2048×5632, FP32)</li>
+            <li>Single-thread fused C++17 baseline (zero libs)</li>
+            <li>FP64 reference gate (<code>--self-check</code>, ~1e-7 err) + Python <code>xcheck.py</code></li>
+            <li>Reproducible Miyabi-G sweeps (3 nodes &lt;1% spread)</li>
+            <li>Org repo <code>parallel-distributed-programming/team-01</code> live</li>
+          </ul>
+        </div>
+
+        <div class="controls-panel" style="background:var(--blue-soft);border-color:#bcd4fb;">
+          <strong style="color:var(--blue);">→ Next: Hand-Written CPU Parallelism (#6, #7)</strong>
+          <ul style="margin:0.55rem 0 0;padding-left:1.15rem;font-size:0.86rem;">
+            <li><strong>Issue #6:</strong> Channel-outer / token-inner OpenMP (1..72 cores), NUMA first-touch, pre-allocated <code>H[T][I]</code></li>
+            <li><strong>Issue #7:</strong> Explicit SIMD + multi-token register blocking (8–16 FMA chains), verified with <code>-S</code> &amp; <code>llvm-mca</code></li>
+            <li><strong>Decode Study:</strong> Hand-written INT8 weight packing/unpacking to lift T=1 memory roof 4×</li>
+          </ul>
+        </div>
+
+        <div class="controls-panel" style="background:var(--amber-soft);border-color:#f0c975;">
+          <strong style="color:var(--amber);">★ Final Report Stretch (#5C, #9, GPU)</strong>
+          <ul style="margin:0.55rem 0 0;padding-left:1.15rem;font-size:0.86rem;">
+            <li>Miyabi-C Xeon Max HBM2e (3.2 TB/s, 112c) regime comparison</li>
+            <li>Miyabi-G <strong>H200 GPU offloading</strong> (OpenMP <code>target</code> / CUDA, 4.8 TB/s, 67 TFLOPS)</li>
+            <li>Load real TinyLlama-1.1B layer-0 weights &amp; compare ceiling against vendor BLAS / PyTorch</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout amber" style="margin-top:1rem;">
+        <strong data-i18n="aiTitle">AI Use Disclosure (Following Course Policy):</strong>
+        <span data-i18n="aiBody">
+          AI assisted with initial serial baseline scaffolding, plotting/visualization scripts, this interactive web demo, and slide outlining.
+          All benchmark measurements shown in Section 3 are real Miyabi-G compute-node runs verified against our FP64 reference and external Python cross-check.
+          No parallelized, vectorized, or optimized C++ code has been generated by AI — all upcoming OpenMP, SIMD, ILP, and GPU kernels will be written and measured by team members.
+        </span>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Team 01 (Yi Shi <code>u26177</code> &amp; Reo Itoh <code>u26130</code>) ·
+      Parallel &amp; Distributed Programming 2026 (The University of Tokyo) ·
+      <a href="https://github.com/parallel-distributed-programming/team-01" target="_blank" rel="noopener">Course Org Repo</a> ·
+      <a href="https://github.com/Elevenvenven/swiglu-mlp-parallel" target="_blank" rel="noopener">Public Mirror</a>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

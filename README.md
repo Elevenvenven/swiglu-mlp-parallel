@@ -1,6 +1,6 @@
 # SwiGLU MLP inference — single-thread baseline, Miyabi
 
-[English](#english) · [日本語](#日本語)
+[English](#english) · [日本語](#日本語) · **[Interactive Web Demo](https://elevenvenven.github.io/swiglu-mlp-parallel/)**
 
 Current state: **single-threaded baseline only**. The OpenMP variants were
 removed; parallel work resumes from issue #6 in [docs/ISSUES.md](docs/ISSUES.md)
