@@ -127,9 +127,9 @@ nvc++ になった）。`scripts/miyabi/env_g.sh` は `TOOLCHAIN` を見て CC/C
 
 | | Miyabi-G (Grace 側) | Miyabi-C |
 |---|---|---|
-| CPU | Grace 72c @3.0GHz (aarch64) | Xeon Max 9480 ×2 = 112c @1.9GHz |
+| CPU | Grace 72c @3.1–3.3GHz (aarch64) | Xeon Max 9480 ×2 = 112c @1.9GHz |
 | メモリ | 120 GB LPDDR5X / 512 GB/s | 128 GiB HBM2e / 3.2 TB/s |
-| FP32 | 3.456 TF/s | 6.8 TF/s |
+| FP32 | ~7.14–7.60 TF/s（FP64: 3.46–3.57 TF/s） | ~13.6 TF/s（FP64: ~6.8 TF/s） |
 | コンパイラ | `nvc++`（`nvidia/25.3`, `nv-hpcx/25.3`） | `icpx`（`intel/2025.0.0`） |
 | 起動 | `mpirun` | `mpiexec.hydra` |
 

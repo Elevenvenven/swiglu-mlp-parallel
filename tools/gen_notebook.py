@@ -66,7 +66,7 @@ def main() -> None:
            "",
            "One directory per run; safe to re-execute (files are overwritten)."),
         code("%%bash",
-             f"mkdir -p {DEST}/src {DEST}/scripts/miyabi {DEST}/results",
+             f"mkdir -p {DEST}/code {DEST}/scripts/miyabi {DEST}/tools {DEST}/results",
              f"ls -d {DEST}"),
     ]
 

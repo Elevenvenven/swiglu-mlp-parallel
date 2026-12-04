@@ -75,10 +75,11 @@ Two things to read off this table:
 - **The compiler dominates on Grace.** The same sources built with g++ 11.4.1
   (`-O3 -mcpu=native`) give 283.3 ms / 3.91 GFLOP/s at 16 tokens on the compute
   node `mg0028` (`results/baseline_mg0028_g++.csv`), and 275.8 ms / 4.02 on the
-  login node `miyabi-g3`: nvc++ is ~4.5× faster because it vectorizes the
-  gather/scatter form of the per-channel dot products that gcc leaves scalar.
-  Selecting the compiler on Miyabi needs `qsub -v TOOLCHAIN=g++`, not
-  `-v CXX=g++` (see `docs/miyabi.md`).
+  login node `miyabi-g3`: nvc++ is ~4.5× faster because it auto-vectorizes the
+  contiguous FP32 dot-product reductions by default, whereas g++ `-O3` preserves
+  strict IEEE-754 left-to-right FP addition order and keeps the reductions scalar
+  (limited by the 4-cycle scalar FMA latency). Selecting the compiler on Miyabi
+  needs `qsub -v TOOLCHAIN=g++`, not `-v CXX=g++` (see `docs/miyabi.md`).
 
 The run is reproducible across nodes: three separate nvc++ jobs gave 17.90
 (`mg0030`), 17.82 (`mg0039`) and 17.72 (`mg0044`) GFLOP/s at 16 tokens, i.e.
@@ -156,9 +157,10 @@ CSV から `results/baseline_curve.png` を作り直す。Miyabi 上では
   （`-O3 -mcpu=native`）でビルドすると 16 トークンで 283.3 ms / 3.91 GFLOP/s
   （計算ノード `mg0028`、`results/baseline_mg0028_g++.csv`）、ログインノード
   `miyabi-g3` では 275.8 ms / 4.02 GFLOP/s。nvc++ が約 4.5 倍速いのは、
-  チャネルごとの内積（gather/scatter 形）を gcc がスカラのままにするのに対し、
-  nvc++ がベクトル化するため。Miyabi でコンパイラを切り替えるときは
-  `qsub -v TOOLCHAIN=g++`（`-v CXX=g++` は効かない。`docs/miyabi.md` 参照）。
+  連続メモリの FP32 内積リダクションに対し、g++ `-O3` が IEEE-754 の加算順序を
+  厳密に守ってスカラのままにするのに対し、nvc++ が既定でベクトル化するため。
+  Miyabi でコンパイラを切り替えるときは `qsub -v TOOLCHAIN=g++`（`-v CXX=g++`
+  は効かない。`docs/miyabi.md` 参照）。
 - ノード間の再現性: nvc++ の 3 ジョブは 16 トークンで 17.90（`mg0030`）/
   17.82（`mg0039`）/ 17.72（`mg0044`）GFLOP/s と 1% 以内。1 トークンの行だけは
   14.1〜17.3 と動くが、これはカーネルではなく初回タッチ／warm-up の状態。
