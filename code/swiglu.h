@@ -59,6 +59,15 @@ void swiglu_reference(const MatrixF64& x, const Weights& w, MatrixF64& out);
 // FP accumulation order, so mismatches are visible as bit differences.
 void swiglu_serial(const MatrixF32& x, const Weights& w, MatrixF32& out);
 
+// Parallel variants (code/swiglu_parallel.cpp). Threads via OMP_NUM_THREADS;
+// without -fopenmp they compile and run single-threaded.
+//   omp:       #6  rows split across threads, tokens in the inner loop
+//   omp_simd:  #7A + 8 independent accumulators (vectorizable dot products)
+//   omp_block: #7B + 4 tokens reuse each loaded weight (register blocking)
+void swiglu_omp(const MatrixF32& x, const Weights& w, MatrixF32& out);
+void swiglu_omp_simd(const MatrixF32& x, const Weights& w, MatrixF32& out);
+void swiglu_omp_block(const MatrixF32& x, const Weights& w, MatrixF32& out);
+
 // Correctness gate: swiglu_serial vs the FP64 reference on a few shapes.
 // Returns the number of failed checks (0 = pass). Lives in self_check.cpp and
 // is called by `swiglu_bench --self-check`; the submission must stay a single

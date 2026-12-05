@@ -4,8 +4,8 @@
 //   ./swiglu_bench --self-check                 # correctness gate
 //   ./swiglu_bench --tokens 4 --dump out.txt    # output for external checks
 //
-// Single-threaded baselines only; sweeps are driven by
-// scripts/run_baseline.sh.
+// Thread count for the omp* impls comes from OMP_NUM_THREADS; sweeps are
+// driven by scripts/run_baseline.sh.
 
 #include "swiglu.h"
 
@@ -24,7 +24,7 @@
 namespace {
 
 struct Args {
-  std::string impl = "serial";  // serial | reference
+  std::string impl = "serial";  // serial | omp | omp_simd | omp_block | reference
   swiglu::Dims dims{};
   int warmup = 2;
   int repeat = 20;
@@ -134,6 +134,12 @@ int main(int argc, char** argv) {
       swiglu::swiglu_reference(xd, w, outd);
     } else if (a.impl == "serial") {
       swiglu::swiglu_serial(x, w, out);
+    } else if (a.impl == "omp") {
+      swiglu::swiglu_omp(x, w, out);
+    } else if (a.impl == "omp_simd") {
+      swiglu::swiglu_omp_simd(x, w, out);
+    } else if (a.impl == "omp_block") {
+      swiglu::swiglu_omp_block(x, w, out);
     } else {
       std::fprintf(stderr, "unknown impl: %s\n", a.impl.c_str());
       std::exit(2);

@@ -1,4 +1,4 @@
-// Correctness gate: FP32 baseline vs FP64 reference.
+// Correctness gate: FP32 baseline and parallel variants vs FP64 reference.
 //
 // No main() here on purpose. The course submission is compiled as one program
 // from all of code/*.cpp, so the check hangs off `swiglu_bench --self-check`
@@ -68,16 +68,26 @@ int self_check() {
     MatrixF64 ref;
     swiglu_reference(xd, w, ref);
 
-    MatrixF32 serial;
-    swiglu_serial(x, w, serial);
-
-    const Stats ss = compare(serial, ref);
-    std::printf("  serial vs fp64 ref: max_abs=%.3e max_rel=%.3e mean_abs=%.3e\n",
-                ss.max_abs, ss.max_rel, ss.mean_abs);
-
-    if (ss.max_abs > kMaxAbsTol || ss.max_rel > kMaxRelTol) {
-      std::printf("  FAIL: serial out of tolerance\n");
-      ++failures;
+    struct Impl {
+      const char* name;
+      void (*fn)(const MatrixF32&, const Weights&, MatrixF32&);
+    };
+    const Impl impls[] = {
+        {"serial", swiglu_serial},
+        {"omp", swiglu_omp},
+        {"omp_simd", swiglu_omp_simd},
+        {"omp_block", swiglu_omp_block},
+    };
+    for (const auto& im : impls) {
+      MatrixF32 got;
+      im.fn(x, w, got);
+      const Stats ss = compare(got, ref);
+      std::printf("  %-9s vs fp64 ref: max_abs=%.3e max_rel=%.3e mean_abs=%.3e\n",
+                  im.name, ss.max_abs, ss.max_rel, ss.mean_abs);
+      if (ss.max_abs > kMaxAbsTol || ss.max_rel > kMaxRelTol) {
+        std::printf("  FAIL: %s out of tolerance\n", im.name);
+        ++failures;
+      }
     }
     std::printf("\n");
   }

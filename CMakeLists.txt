@@ -35,9 +35,16 @@ endif()
 add_executable(swiglu_bench
   code/swiglu_ref.cpp
   code/swiglu_serial.cpp
+  code/swiglu_parallel.cpp
   code/self_check.cpp
   code/bench_main.cpp)
 target_include_directories(swiglu_bench PRIVATE code)
+
+# OpenMP is optional: the omp* impls fall back to one thread without it.
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(swiglu_bench PRIVATE OpenMP::OpenMP_CXX)
+endif()
 
 enable_testing()
 add_test(NAME correctness COMMAND swiglu_bench --self-check)
