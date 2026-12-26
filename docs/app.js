@@ -4,6 +4,70 @@
  */
 
 // =============================================================================
+// 0. CANVAS HELPERS: size, sharpness and the page's current colours
+// =============================================================================
+const SANS = '"Mona Sans", "Noto Sans SC", system-ui, sans-serif';
+let ink = {};
+
+// The colours live in style.css and follow the light / dark theme.
+function readColors() {
+  const css = getComputedStyle(document.documentElement);
+  const get = (name) => css.getPropertyValue(name).trim();
+  ink = {
+    text: get("--text"), muted: get("--text-2"), faint: get("--text-3"), line: get("--border"), strong: get("--border-strong"),
+    surface: get("--surface"), soft: get("--surface-2"), good: get("--good"), bad: get("--bad"), mid: get("--mid"), cool: get("--cool"),
+    violet: get("--s3"), off: get("--cell-off"), zero: get("--cell-zero"),
+  };
+  for (const key in MEASURED_SERIES) MEASURED_SERIES[key].color = get(MEASURED_SERIES[key].tone);
+}
+
+// One canvas unit is one CSS pixel; the bitmap follows the screen's density.
+function fitCanvas(canvas) {
+  const W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(3, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.textBaseline = "alphabetic";
+  return { ctx, W, H };
+}
+
+// Draws text over as many lines as the width needs; returns how many.
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const lines = [""];
+  for (const word of text.split(" ")) {
+    const next = lines[lines.length - 1] ? lines[lines.length - 1] + " " + word : word;
+    if (ctx.measureText(next).width > maxWidth && lines[lines.length - 1]) lines.push(word);
+    else lines[lines.length - 1] = next;
+  }
+  lines.forEach((line, i) => ctx.fillText(line, x, y + i * lineHeight));
+  return lines.length;
+}
+
+// Text with a rim of the panel's colour, so the lines behind it do not run through the words.
+function clearText(ctx, text, x, y) {
+  ctx.save();
+  ctx.strokeStyle = ink.surface;
+  ctx.lineWidth = 5;
+  ctx.lineJoin = "round";
+  ctx.strokeText(text, x, y);
+  ctx.restore();
+  ctx.fillText(text, x, y);
+}
+
+// The same colour, a little closer to the text colour, for words.
+const wordColor = (color) => mixColor(color, ink.text, 0.26);
+
+function mixColor(from, to, t) {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = rgb(from), b = rgb(to);
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
+}
+
+// =============================================================================
 // 1. REAL MEASURED MIYABI-G CSV DATA (verbatim from results/*.csv)
 // =============================================================================
 const TOKENS_LIST = [1, 2, 4, 8, 16, 32, 64, 128];
@@ -11,35 +75,35 @@ const TOKENS_LIST = [1, 2, 4, 8, 16, 32, 64, 128];
 const MEASURED_SERIES = {
   mg0030_nvc: {
     label: "mg0030 / nvc++ 25.9",
-    color: "#0f8a65",
+    tone: "--s1",
     ms: [4.8957, 8.3678, 16.4051, 31.3678, 61.8493, 122.8716, 245.2493, 495.2538],
     gf: [14.14, 16.54, 16.87, 17.65, 17.90, 18.02, 18.06, 17.89],
     chk: ["-0.872277786", "-1.94138731", "2.98228057", "7.56724183", "23.8034274", "19.66018", "30.5747176", "29.6410379"],
   },
   mg0039_nvc: {
     label: "mg0039 / nvc++ 25.9",
-    color: "#c0392b",
+    tone: "--s2",
     ms: [4.0100, 7.9650, 15.7767, 31.2482, 62.3035, 123.6688, 247.2446, 494.2479],
     gf: [17.26, 17.38, 17.55, 17.72, 17.77, 17.91, 17.91, 17.92],
     chk: ["-0.872277786", "-1.94138731", "2.98228057", "7.56724183", "23.8034274", "19.66018", "30.5747176", "29.6410379"],
   },
   mg0044_nvc: {
     label: "mg0044 / nvc++ 25.9",
-    color: "#7d3c98",
+    tone: "--s3",
     ms: [4.7327, 8.4473, 16.3723, 31.4824, 62.4974, 124.0268, 249.6495, 495.4297],
     gf: [14.62, 16.39, 16.91, 17.59, 17.72, 17.86, 17.74, 17.88],
     chk: ["-0.872277786", "-1.94138731", "2.98228057", "7.56724183", "23.8034274", "19.66018", "30.5747176", "29.6410379"],
   },
   mg0028_gpp: {
     label: "mg0028 / g++ 11.4.1",
-    color: "#d35400",
+    tone: "--s4",
     ms: [17.7037, 35.4184, 70.8422, 141.6625, 283.3169, 566.7502, 1133.3232, 2267.1768],
     gf: [3.91, 3.91, 3.91, 3.91, 3.91, 3.91, 3.91, 3.91],
     chk: ["-0.872277278", "-1.941396", "2.98225596", "7.56723209", "23.803422", "19.6602073", "30.5747061", "29.6410625"],
   },
   mac_clang: {
     label: "MacBookAir-2 / clang++",
-    color: "#1d5fd1",
+    tone: "--s5",
     ms: [22.5241, 45.3509, 90.5975, 180.4480, 361.6402, 724.5039, 1466.5236, 2925.5630],
     gf: [3.07, 3.05, 3.06, 3.07, 3.06, 3.06, 3.02, 3.03],
     chk: ["-0.872277249", "-1.9413961", "2.98225598", "7.56723206", "23.8034219", "19.6602075", "30.5747059", "29.6410633"],
@@ -294,20 +358,9 @@ function computeVisualSwiGLU(tokens) {
 }
 
 function valueToColor(val, maxAbs, muted) {
-  if (muted) return "#eef2f8";
+  if (muted) return ink.off;
   const t = Math.max(-1, Math.min(1, val / (maxAbs || 1)));
-  if (t >= 0) {
-    const r = Math.round(255 - t * (255 - 15));
-    const g = Math.round(255 - t * (255 - 138));
-    const b = Math.round(255 - t * (255 - 101));
-    return `rgb(${r},${g},${b})`;
-  } else {
-    const u = -t;
-    const r = Math.round(255 - u * (255 - 192));
-    const g = Math.round(255 - u * (255 - 57));
-    const b = Math.round(255 - u * (255 - 43));
-    return `rgb(${r},${g},${b})`;
-  }
+  return mixColor(ink.zero, t >= 0 ? ink.good : ink.bad, Math.abs(t));
 }
 
 function renderHeatmap() {
@@ -329,34 +382,34 @@ function renderHeatmap() {
   document.getElementById("negGatePct").textContent = `${((negG / totalH) * 100).toFixed(1)}%`;
 
   const canvas = document.getElementById("heatmapCanvas");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
+  const { ctx, W, H } = fitCanvas(canvas);
+  const narrow = W < 520;
 
   const rows = mat.length;
   const cols = mat[0].length;
   let maxAbs = 0.001;
   for (const row of mat) for (const v of row) maxAbs = Math.max(maxAbs, Math.abs(v));
 
-  const padL = 104, padR = 20, padT = 38, padB = 40;
-  const cw = (W - padL - padR) / cols;
-  const ch = Math.min(30, (H - padT - padB) / Math.max(1, rows));
-  const totalGridH = ch * rows;
-  const y0 = padT + (H - padT - padB - totalGridH) / 2;
 
-  ctx.fillStyle = "#0b2f6b";
-  ctx.font = "bold 13px Inter, sans-serif";
   const stageLabels = {
     gate: "gate = W_gate · x  (44 intermediate channels, scaled 1:128 from 5632)",
     silu: "SiLU(gate) = gate / (1 + e^-gate)  (negative values smoothly crushed toward 0)",
     h: "h = SiLU(gate) ⊙ up  (gray cells: |h| < τ near-zero pruned candidates)",
     out: "out = W_down · h  (16 hidden dims, scaled 1:128 from 2048)",
   };
-  ctx.fillText(stageLabels[activeStage], 12, 22);
+  ctx.fillStyle = ink.text;
+  ctx.font = `700 14px ${SANS}`;
+  const titleLines = wrapText(ctx, stageLabels[activeStage], 2, 16, W - 4, 20);
+
+  const padL = narrow ? 92 : 108, padR = 2, padT = 16 + titleLines * 20, padB = narrow && activeStage === "h" ? 62 : 40;
+  const cw = (W - padL - padR) / cols;
+  const ch = Math.min(30, (H - padT - padB) / Math.max(1, rows));
+  const totalGridH = ch * rows;
+  const y0 = padT + (H - padT - padB - totalGridH) / 2;
 
   for (let r = 0; r < rows; r++) {
-    ctx.fillStyle = "#17202e";
-    ctx.font = "600 12px Consolas, monospace";
+    ctx.fillStyle = ink.text;
+    ctx.font = `600 ${narrow ? 12 : 13}px ${SANS}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     const tokLabel = tokens[r].length > 11 ? tokens[r].slice(0, 10) + "…" : tokens[r];
@@ -366,48 +419,57 @@ function renderHeatmap() {
       const v = mat[r][c];
       const muted = activeStage === "h" && Math.abs(v) < sparsityThresh;
       ctx.fillStyle = valueToColor(v, maxAbs, muted);
-      ctx.fillRect(padL + c * cw + 0.8, y0 + r * ch + 1, cw - 1.6, ch - 2);
+      const gap = narrow ? 0.5 : 1;
+      ctx.beginPath();
+      ctx.roundRect(padL + c * cw + gap, y0 + r * ch + 1.5, cw - gap * 2, ch - 3, narrow ? 1.5 : 3);
+      ctx.fill();
     }
   }
 
   // Colorbar legend
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.font = "11px Inter, sans-serif";
-  const ly = H - 16;
-  const grad = ctx.createLinearGradient(padL, 0, padL + 160, 0);
-  grad.addColorStop(0, "#c0392b");
-  grad.addColorStop(0.5, "#ffffff");
-  grad.addColorStop(1, "#0f8a65");
+  ctx.font = `600 12px ${SANS}`;
+  const ly = narrow && activeStage === "h" ? H - 34 : H - 12, barW = Math.min(160, W - padL - 56);
+  const grad = ctx.createLinearGradient(padL, 0, padL + barW, 0);
+  grad.addColorStop(0, ink.bad);
+  grad.addColorStop(0.5, ink.zero);
+  grad.addColorStop(1, ink.good);
   ctx.fillStyle = grad;
-  ctx.fillRect(padL, ly - 5, 160, 10);
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.strokeRect(padL, ly - 5, 160, 10);
-  ctx.fillStyle = "#5a677a";
-  ctx.fillText(`-${maxAbs.toFixed(2)}`, padL - 36, ly);
-  ctx.fillText(`+${maxAbs.toFixed(2)}`, padL + 168, ly);
+  ctx.beginPath();
+  ctx.roundRect(padL, ly - 5, barW, 10, 5);
+  ctx.fill();
+  ctx.strokeStyle = ink.strong;
+  ctx.stroke();
+  ctx.fillStyle = ink.muted;
+  ctx.textAlign = "right";
+  ctx.fillText(`-${maxAbs.toFixed(2)}`, padL - 8, ly);
+  ctx.textAlign = "left";
+  ctx.fillText(`+${maxAbs.toFixed(2)}`, padL + barW + 8, ly);
   if (activeStage === "h") {
-    ctx.fillStyle = "#eef2f8";
-    ctx.fillRect(padL + 240, ly - 5, 14, 10);
-    ctx.strokeRect(padL + 240, ly - 5, 14, 10);
-    ctx.fillStyle = "#5a677a";
-    ctx.fillText(`|h| < ${sparsityThresh.toFixed(3)} (near-zero)`, padL + 260, ly);
+    const kx = narrow ? padL : padL + 240, ky = narrow ? H - 12 : ly;
+    ctx.fillStyle = ink.off;
+    ctx.beginPath();
+    ctx.roundRect(kx, ky - 5, 14, 10, 3);
+    ctx.fill();
+    ctx.fillStyle = ink.muted;
+    ctx.fillText(`|h| < ${sparsityThresh.toFixed(3)} (near-zero)`, kx + 20, ky);
   }
 }
 
 // Memory Bus Animator
 let busMode = "naive";
 let busTick = 0;
+let busVisible = true;
+let busLast = 0;
+const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-function drawBusFrame() {
-  const canvas = document.getElementById("busCanvas");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
-
+function drawBus() {
+  const { ctx, W, H } = fitCanvas(document.getElementById("busCanvas"));
   const isNaive = busMode === "naive";
-  const accent = isNaive ? "#c0392b" : "#0f8a65";
-  const soft = isNaive ? "#fdeeee" : "#e6f6f0";
+  const accent = isNaive ? ink.bad : ink.good;
+  const tint = mixColor(ink.surface, accent, 0.12);
+  const narrow = W < 520;
 
   // Boxes: DRAM | Bus | L2/L3 Cache | 72 Grace Cores
   function box(x, y, w, h, title, sub, fill, stroke) {
@@ -415,55 +477,85 @@ function drawBusFrame() {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 10);
+    ctx.roundRect(x, y, w, h, 16);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#17202e";
-    ctx.font = "bold 12.5px Inter, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(title, x + w / 2, y + h / 2 - 7);
-    ctx.fillStyle = "#5a677a";
-    ctx.font = "11px Consolas, monospace";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = ink.text;
+    ctx.font = `700 14px ${SANS}`;
+    ctx.fillText(title, x + w / 2, y + h / 2 - 9);
+    ctx.fillStyle = ink.muted;
+    ctx.font = `600 12px ${SANS}`;
     ctx.fillText(sub, x + w / 2, y + h / 2 + 11);
   }
-
-  box(14, 24, 146, 86, "LPDDR5X DRAM", "512 GB/s · 138.4 MB", "#f8fafc", "#94a3b8");
-  box(340, 24, 144, 86, isNaive ? "Cache Thrashing" : "Weight Reuse Cache", isNaive ? "re-read × 16" : "H[16×5632]=360 KB", soft, accent);
-  box(522, 24, 164, 86, "Grace 72 Cores", isNaive ? "Stalled ≤ 256 GF/s" : "Up to 4,067 GF/s", soft, accent);
-
-  // Bus lane DRAM -> Cache
-  ctx.fillStyle = "#eef2f8";
-  ctx.fillRect(166, 56, 168, 22);
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.strokeRect(166, 56, 168, 22);
-
-  // Moving data packets
-  const packetCount = isNaive ? 7 : 2;
-  const speed = isNaive ? 2.4 : 1.1;
-  for (let p = 0; p < packetCount; p++) {
-    const prog = ((busTick * speed + p * (168 / packetCount)) % 168);
-    ctx.fillStyle = accent;
+  const lane = (x, y, w, h) => {
+    ctx.fillStyle = ink.soft;
     ctx.beginPath();
-    ctx.roundRect(168 + prog - 8, 59, 16, 16, 4);
+    ctx.roundRect(x, y, w, h, 7);
+    ctx.fill();
+  };
+
+  const boxes = [
+    ["LPDDR5X DRAM", "512 GB/s · 138.4 MB", ink.surface, ink.strong],
+    [isNaive ? "Cache Thrashing" : "Weight Reuse Cache", isNaive ? "re-read × 16" : "H[16×5632]=360 KB", tint, accent],
+    ["Grace 72 Cores", isNaive ? "Stalled ≤ 256 GF/s" : "Up to 4,067 GF/s", tint, accent],
+  ];
+  // Where the boxes stand, and the two lanes between them.
+  const k = W / 700, bh = narrow ? 58 : 86, top = 10;
+  const place = narrow
+    ? [[1, 1, W - 2, bh], [1, bh + 63, W - 2, bh], [1, bh * 2 + 91, W - 2, bh]]
+    : [[1, top, 152 * k, bh], [330 * k, top, 156 * k, bh], [528 * k, top, 172 * k - 1, bh]];
+  const busLane = narrow ? [W / 2 - 13, bh + 5, 26, 54] : [158 * k, top + bh / 2 - 13, 166 * k, 26];
+  const coreLane = narrow ? [W / 2 - 13, bh * 2 + 67, 26, 20] : [491 * k, top + bh / 2 - 13, 32 * k, 26];
+  boxes.forEach((b, i) => box(...place[i], ...b));
+
+  // Moving data packets, DRAM -> Cache
+  lane(...busLane);
+  const length = narrow ? busLane[3] : busLane[2];
+  const packetCount = isNaive ? (narrow ? 3 : 7) : (narrow ? 1 : 2);
+  const speed = isNaive ? 2.4 : 1.1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(...busLane, 7);
+  ctx.clip();
+  ctx.fillStyle = accent;
+  for (let p = 0; p < packetCount; p++) {
+    const at = (busTick * speed + p * (length / packetCount)) % length;
+    ctx.beginPath();
+    if (narrow) ctx.roundRect(busLane[0] + 5, busLane[1] + at - 8, 16, 16, 5);
+    else ctx.roundRect(busLane[0] + at - 8, busLane[1] + 5, 16, 16, 5);
     ctx.fill();
   }
+  ctx.restore();
 
-  // Arrow Cache -> Cores (high activity in reuse mode)
-  ctx.fillStyle = "#eef2f8";
-  ctx.fillRect(488, 56, 30, 22);
+  // Cache -> Cores (high activity in reuse mode)
+  lane(...coreLane);
   const pulse = 0.5 + 0.5 * Math.sin(busTick * (isNaive ? 0.08 : 0.28));
-  ctx.fillStyle = isNaive ? `rgba(192,57,43,${0.25 + 0.3 * pulse})` : `rgba(15,138,101,${0.55 + 0.45 * pulse})`;
-  ctx.fillRect(490, 58, 26, 18);
-
-  // Bottom status bar
-  ctx.textAlign = "left";
-  ctx.font = "600 12px Inter, sans-serif";
+  ctx.globalAlpha = isNaive ? 0.25 + 0.3 * pulse : 0.55 + 0.45 * pulse;
   ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.roundRect(coreLane[0] + 3, coreLane[1] + 3, coreLane[2] - 6, coreLane[3] - 6, 5);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // What it means
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `650 13px ${SANS}`;
+  ctx.fillStyle = wordColor(accent);
   const msg = isNaive
     ? "Naive Token-Outer: Streaming 138.4 MB × 16 = 2.21 GB over DRAM bus → 512 GB/s wall locks 72 cores at 256 GFLOP/s (4.32 ms floor)."
     : "Channel-Outer Weight Reuse (Issue #6): Weights read ONCE (138.4 MB) and reused across all 16 tokens → 16× higher AI (7.94 FLOP/B)!";
-  ctx.fillText(msg, 14, 138);
+  wrapText(ctx, msg, 2, narrow ? bh * 3 + 116 : top + bh + 28, W - 4, 19);
+}
 
-  busTick += 1;
+function drawBusFrame(now) {
+  // Same speed on every screen, and still when it cannot be seen.
+  if (busVisible && !calmMotion.matches) {
+    busTick += Math.min(4, (now - busLast) / (1000 / 60) || 1);
+    drawBus();
+  }
+  busLast = now;
   requestAnimationFrame(drawBusFrame);
 }
 
@@ -528,12 +620,10 @@ function updateRoofline() {
 }
 
 function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
-  const canvas = document.getElementById("rooflineCanvas");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
+  const { ctx, W, H } = fitCanvas(document.getElementById("rooflineCanvas"));
+  const narrow = W < 520;
 
-  const padL = 68, padR = 24, padT = 34, padB = 52;
+  const padL = narrow ? 58 : 70, padR = 4, padT = 28, padB = 52;
   const pw = W - padL - padR, ph = H - padT - padB;
   const minX = Math.log10(0.1), maxX = Math.log10(200);
   const minY = Math.log10(2), maxY = Math.log10(100000);
@@ -542,7 +632,7 @@ function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
   const toY = (v) => padT + ph - ((Math.log10(v) - minY) / (maxY - minY)) * ph;
 
   // Grid lines
-  ctx.strokeStyle = "#e6edf5";
+  ctx.strokeStyle = ink.line;
   ctx.lineWidth = 1;
   for (const x of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200]) {
     const px = toX(x);
@@ -554,16 +644,16 @@ function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
   }
 
   // Axes
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = ink.strong;
   ctx.lineWidth = 1.4;
   ctx.strokeRect(padL, padT, pw, ph);
 
   // Tick labels
-  ctx.fillStyle = "#475569";
-  ctx.font = "11px Consolas, monospace";
+  ctx.fillStyle = ink.muted;
+  ctx.font = `600 12px ${SANS}`;
   ctx.textAlign = "center";
   for (const x of [0.1, 0.5, 1, 5, 10, 50, 100]) {
-    ctx.fillText(String(x), toX(x), padT + ph + 16);
+    ctx.fillText(String(x), toX(x), padT + ph + 18);
   }
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
@@ -573,11 +663,11 @@ function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
   }
 
   ctx.textAlign = "center";
-  ctx.font = "bold 12px Inter, sans-serif";
-  ctx.fillStyle = "#0b2f6b";
-  ctx.fillText("Arithmetic Intensity [FLOP / Byte]", padL + pw / 2, H - 12);
+  ctx.font = `700 13px ${SANS}`;
+  ctx.fillStyle = ink.text;
+  ctx.fillText("Arithmetic Intensity [FLOP / Byte]", padL + pw / 2, H - 10);
   ctx.save();
-  ctx.translate(18, padT + ph / 2);
+  ctx.translate(narrow ? 9 : 12, padT + ph / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.fillText("Performance [GFLOP/s, FP32]", 0, 0);
   ctx.restore();
@@ -599,57 +689,63 @@ function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
     ctx.restore();
     if (labelText) {
       ctx.fillStyle = color;
-      ctx.font = "bold 11px Inter, sans-serif";
+      let size = narrow ? 11 : 12;
+      ctx.font = `700 ${size}px ${SANS}`;
+      const room = pw - 12, need = ctx.measureText(labelText).width;
+      if (need > room) ctx.font = `700 ${size *= room / need}px ${SANS}`;
       ctx.textAlign = "right";
-      ctx.fillText(labelText, padL + pw - 6, toY(peak) - 10);
+      clearText(ctx, labelText, padL + pw - 6, toY(peak) - 10);
     }
   }
 
   // Optional comparisons
   if (document.getElementById("chkH200").checked) {
-    plotRoof(4800, 67000, "#7d3c98", [6, 4], 2.0, "Miyabi-G H200 GPU (4.8 TB/s, 67 TFLOPS)");
+    plotRoof(4800, 67000, ink.violet, [6, 4], 2.0, "Miyabi-G H200 GPU (4.8 TB/s, 67 TFLOPS)");
   }
   if (document.getElementById("chkMiyabiC").checked) {
-    plotRoof(3200, 13600, "#0284c7", [4, 4], 2.0, "Miyabi-C Xeon Max 112c (3.2 TB/s, 13.6 TFLOPS)");
+    plotRoof(3200, 13600, ink.cool, [4, 4], 2.0, "Miyabi-C Xeon Max 112c (3.2 TB/s, 13.6 TFLOPS)");
   }
   if (document.getElementById("chkGrace1").checked) {
-    plotRoof(bwGrace, peak1, "#64748b", [5, 5], 1.7, "Grace 1-core (~99.2 GF/s)");
+    plotRoof(bwGrace, peak1, ink.faint, [5, 5], 1.7, "Grace 1-core (~99.2 GF/s)");
   }
 
   // Primary Miyabi-G Grace 72c roof
-  plotRoof(bwGrace, peak72, "#0b2f6b", [], 3.0, "Miyabi-G Grace 72c (512 GB/s, 7.14 TFLOPS)");
+  plotRoof(bwGrace, peak72, ink.text, [], 3.0, "Miyabi-G Grace 72c (512 GB/s, 7.14 TFLOPS)");
 
   // Ridge vertical line
   const ridge = peak72 / bwGrace;
   ctx.save();
-  ctx.strokeStyle = "#94a3b8";
+  ctx.strokeStyle = ink.faint;
+  ctx.lineWidth = 1.2;
   ctx.setLineDash([3, 4]);
   ctx.beginPath(); ctx.moveTo(toX(ridge), padT); ctx.lineTo(toX(ridge), padT + ph); ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = "#64748b";
-  ctx.font = "10.5px Consolas, monospace";
-  ctx.textAlign = "left";
-  ctx.fillText(`Ridge ${ridge.toFixed(1)} FLOP/B`, toX(ridge) + 5, padT + 14);
+  ctx.fillStyle = ink.muted;
+  ctx.font = `600 ${narrow ? 11 : 12}px ${SANS}`;
+  ctx.textAlign = "center";
+  ctx.fillText(`Ridge ${ridge.toFixed(1)} FLOP/B`, toX(ridge), padT - 13);
 
   // Pinned REAL MEASURED points at AI = 0.5
   const px05 = toX(0.5);
-  ctx.fillStyle = "#d35400";
+  ctx.fillStyle = ink.mid;
   ctx.beginPath(); ctx.arc(px05, toY(3.91), 6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#c0392b";
-  ctx.fillRect(px05 - 6, toY(17.90) - 6, 12, 12);
+  ctx.fillStyle = ink.bad;
+  ctx.beginPath();
+  ctx.roundRect(px05 - 6, toY(17.90) - 6, 12, 12, 3);
+  ctx.fill();
 
-  ctx.font = "bold 10.5px Inter, sans-serif";
+  ctx.font = `700 ${narrow ? 11 : 12}px ${SANS}`;
   ctx.textAlign = "left";
-  ctx.fillStyle = "#c0392b";
-  ctx.fillText("MEASURED 1c nvc++ (17.9)", px05 + 10, toY(17.90));
-  ctx.fillStyle = "#d35400";
-  ctx.fillText("MEASURED 1c g++ (3.91)", px05 + 10, toY(3.91));
+  ctx.fillStyle = wordColor(ink.bad);
+  clearText(ctx, "MEASURED 1c nvc++ (17.9)", px05 + 10, toY(17.90));
+  ctx.fillStyle = wordColor(ink.mid);
+  clearText(ctx, "MEASURED 1c g++ (3.91)", px05 + 10, toY(3.91));
 
   // Interactive active operating point
   const clampedAI = Math.max(0.11, Math.min(180, ai));
   const opX = toX(clampedAI);
   const opY = toY(ceilGrace);
-  const opCol = roofState.reuse ? (bwGrace * ai >= peak72 ? "#0f8a65" : "#d97706") : "#c0392b";
+  const opCol = roofState.reuse ? (bwGrace * ai >= peak72 ? ink.good : ink.mid) : ink.bad;
 
   ctx.save();
   ctx.strokeStyle = opCol;
@@ -660,24 +756,25 @@ function drawRooflineCanvas(T, ai, ceilGrace, peak72, peak1, bwGrace) {
 
   ctx.fillStyle = opCol;
   ctx.beginPath(); ctx.arc(opX, opY, 8.5, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#fff";
+  ctx.strokeStyle = ink.surface;
   ctx.lineWidth = 2.2;
   ctx.stroke();
 
   // Label for operating point
   const lbl = `T=${T} (${ai.toFixed(1)} FLOP/B → ${ceilGrace >= 1000 ? (ceilGrace/1000).toFixed(2) + " TF/s" : ceilGrace.toFixed(0) + " GF/s"})`;
-  ctx.font = "bold 11.5px Consolas, monospace";
+  ctx.font = `700 ${narrow ? 11 : 13}px ${SANS}`;
   const tw = ctx.measureText(lbl).width;
-  const lx = Math.min(padL + pw - tw - 12, Math.max(padL + 8, opX - tw / 2));
-  const ly = Math.max(padT + 26, opY - 22);
-  ctx.fillStyle = "rgba(255,255,255,0.92)";
-  ctx.fillRect(lx - 5, ly - 11, tw + 10, 20);
+  const lx = Math.min(padL + pw - tw - 14, Math.max(padL + 14, opX - tw / 2));
+  const ly = opY + 34;
+  ctx.fillStyle = ink.surface;
   ctx.strokeStyle = opCol;
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(lx - 5, ly - 11, tw + 10, 20);
-  ctx.fillStyle = opCol;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(lx - 9, ly - 13, tw + 18, 25, 12.5);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = wordColor(opCol);
   ctx.textAlign = "left";
-  ctx.fillText(lbl, lx, ly - 1);
+  ctx.fillText(lbl, lx, ly);
 }
 
 // =============================================================================
@@ -690,12 +787,10 @@ function getSelectedSeries() {
 function drawMeasuredChart(canvasId, tipId, mode) {
   const canvas = document.getElementById(canvasId);
   const tip = document.getElementById(tipId);
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
+  const { ctx, W, H } = fitCanvas(canvas);
 
   const selected = getSelectedSeries();
-  const padL = 62, padR = 20, padT = 34, padB = 46;
+  const padL = 46, padR = 12, padT = 40, padB = 48;
   const pw = W - padL - padR, ph = H - padT - padB;
   const isLat = mode === "ms";
 
@@ -709,7 +804,7 @@ function drawMeasuredChart(canvasId, tipId, mode) {
     : padT + ph - ((v - minY) / (maxY - minY)) * ph;
 
   // Grid
-  ctx.strokeStyle = "#e6edf5";
+  ctx.strokeStyle = ink.line;
   ctx.lineWidth = 1;
   for (const t of TOKENS_LIST) {
     const px = toX(t);
@@ -721,26 +816,26 @@ function drawMeasuredChart(canvasId, tipId, mode) {
     ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + pw, py); ctx.stroke();
   }
 
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = ink.strong;
   ctx.lineWidth = 1.3;
   ctx.strokeRect(padL, padT, pw, ph);
 
   // Title & axes
-  ctx.fillStyle = "#0b2f6b";
-  ctx.font = "bold 13px Inter, sans-serif";
+  ctx.fillStyle = ink.text;
+  ctx.font = `700 14px ${SANS}`;
   ctx.textAlign = "left";
-  ctx.fillText(isLat ? "Median Wall-Clock Latency [ms] (log-log)" : "Throughput [GFLOP/s] (6·T·H·I / s)", padL, 20);
+  ctx.fillText(isLat ? "Median Wall-Clock Latency [ms] (log-log)" : "Throughput [GFLOP/s] (6·T·H·I / s)", 2, 18);
 
-  ctx.fillStyle = "#475569";
-  ctx.font = "11px Consolas, monospace";
+  ctx.fillStyle = ink.muted;
+  ctx.font = `600 12px ${SANS}`;
   ctx.textAlign = "center";
-  for (const t of TOKENS_LIST) ctx.fillText(String(t), toX(t), padT + ph + 16);
+  for (const t of TOKENS_LIST) ctx.fillText(String(t), toX(t), padT + ph + 18);
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const y of yTicks) ctx.fillText(String(y), padL - 8, toY(y));
 
   ctx.textAlign = "center";
-  ctx.font = "bold 11.5px Inter, sans-serif";
+  ctx.font = `700 13px ${SANS}`;
   ctx.fillText("Tokens (T)", padL + pw / 2, H - 10);
 
   const hitPoints = [];
@@ -760,7 +855,7 @@ function drawMeasuredChart(canvasId, tipId, mode) {
       const px = toX(t), py = toY(vals[i]);
       ctx.fillStyle = s.color;
       ctx.beginPath(); ctx.arc(px, py, 4.2, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.strokeStyle = ink.surface; ctx.lineWidth = 1.4; ctx.stroke();
       hitPoints.push({ px, py, label: s.label, t, ms: s.ms[i], gf: s.gf[i], chk: s.chk[i] });
     });
   }
@@ -776,9 +871,9 @@ function drawMeasuredChart(canvasId, tipId, mode) {
     }
     if (best) {
       tip.style.display = "block";
-      tip.style.left = `${Math.min(rect.width - 210, Math.max(10, e.clientX - rect.left + 12))}px`;
-      tip.style.top = `${Math.max(10, e.clientY - rect.top - 52)}px`;
       tip.innerHTML = `<b>${best.label}</b><br>T = ${best.t} · ${best.ms.toFixed(2)} ms · ${best.gf.toFixed(2)} GF/s<br>checksum: ${best.chk}`;
+      tip.style.left = `${Math.max(8, Math.min(canvas.offsetLeft + rect.width - tip.offsetWidth, canvas.offsetLeft + best.px + 14))}px`;
+      tip.style.top = `${Math.max(8, canvas.offsetTop + best.py - tip.offsetHeight - 12)}px`;
     } else {
       tip.style.display = "none";
     }
@@ -981,11 +1076,13 @@ function init() {
 
   document.getElementById("busModeNaive").addEventListener("click", () => {
     busMode = "naive";
+    drawBus();
     document.getElementById("busModeNaive").className = "seg-btn active-red";
     document.getElementById("busModeReuse").className = "seg-btn";
   });
   document.getElementById("busModeReuse").addEventListener("click", () => {
     busMode = "reuse";
+    drawBus();
     document.getElementById("busModeNaive").className = "seg-btn";
     document.getElementById("busModeReuse").className = "seg-btn active-teal";
   });
@@ -1068,13 +1165,35 @@ function init() {
   });
 
   // Initial renders
+  readColors();
   renderHeatmap();
   updateRoofline();
   drawMeasuredChart("latencyCanvas", "latencyTip", "ms");
   drawMeasuredChart("gflopsCanvas", "gflopsTip", "gf");
   buildCsvTable();
   renderPipeline();
-  drawBusFrame();
+  drawBus();
+  requestAnimationFrame(drawBusFrame);
+
+  // Draw again when the theme, the width or the fonts change.
+  const redraw = () => {
+    readColors();
+    renderHeatmap();
+    updateRoofline();
+    drawMeasuredChart("latencyCanvas", "latencyTip", "ms");
+    drawMeasuredChart("gflopsCanvas", "gflopsTip", "gf");
+    drawBus();
+  };
+  document.addEventListener("site:theme", redraw);
+  let width = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth !== width) redraw();
+    width = window.innerWidth;
+  });
+  if (document.fonts) document.fonts.ready.then(redraw);
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => { busVisible = entries[0].isIntersecting; }).observe(document.getElementById("busCanvas"));
+  }
 }
 
 document.addEventListener("DOMContentLoaded", init);
